@@ -15,22 +15,20 @@ const isProd = process.env.NODE_ENV === 'production';
 // Model ka naam .env se badal sakte ho (GEMINI_MODEL=...)
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-4-hydrogen';
 
-// Frontend alag domain pe ho to: ALLOWED_ORIGINS=https://app.yourdomain.com
+// Frontend alag domain pe ho to: ALLOWED_ORIGINS=https://rudraveksh.vercel.app
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '')
   .split(',')
-  .map((o) => o.trim())
+  .map((o) => o.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
-// FastAPI ka URL. /auth aur /qr isi server se FastAPI ko forward hote hain.
-// Production mein zaroor set karo: BACKEND_URL=https://your-fastapi.onrender.com  (end mein / aur path nahi)
-// Dev mein set na ho to local FastAPI (127.0.0.1:8000) maana jata hai.
-// 'localhost' ki jagah 127.0.0.1 isliye, kyunki Node 18+ 'localhost' ko kabhi ::1 (IPv6) pe
-// le jaata hai aur uvicorn sirf IPv4 pe sun raha ho to ECONNREFUSED aata hai.
-const BACKEND_URL = (process.env.BACKEND_URL || (isProd ? '' : 'http://127.0.0.1:8000'))
+// FastAPI ka URL. /auth, /qr aur /scans isi server se FastAPI ko forward hote hain.
+const BACKEND_URL = (
+  process.env.BACKEND_URL ||
+  (isProd ? 'https://rudraveksh-backend.onrender.com' : 'http://127.0.0.1:8000')
+)
   .trim()
   .replace(/\/+$/, '');
 
-  
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_HISTORY_TURNS = 12;
 
@@ -48,7 +46,7 @@ Your specialty is helping security analysts, developers, and users with:
 
 Keep responses clear, accurate, structured, and concise (2 to 5 sentences or short bullet points). Never invent fake scan results for files you have not inspected.`;
 
-// ---------- Gemini client (ek hi baar banta hai) ----------
+// ---------- Gemini client ----------
 let aiClient: GoogleGenAI | null = null;
 
 function getAiClient(apiKey: string): GoogleGenAI {
@@ -56,7 +54,7 @@ function getAiClient(apiKey: string): GoogleGenAI {
   return aiClient;
 }
 
-// ---------- Rate limiter (in-memory, har IP ke liye) ----------
+// ---------- Rate limiter ----------
 const limiterStores: Map<string, { count: number; resetAt: number }>[] = [];
 
 function createRateLimiter(max: number, windowMs: number, onlyPost = false): RequestHandler {
@@ -85,7 +83,6 @@ function createRateLimiter(max: number, windowMs: number, onlyPost = false): Req
   };
 }
 
-// Purani entries saaf karte raho taaki memory na bhare
 setInterval(() => {
   const now = Date.now();
   for (const store of limiterStores) {
@@ -96,12 +93,11 @@ setInterval(() => {
 }, 60 * 1000).unref();
 
 const chatLimiter = createRateLimiter(20, 10 * 60 * 1000);
-// Login/register/scan jaise POST pe limit. Status polling (GET) pe nahi, wo har 2 sec chalti hai.
 const authLimiter = createRateLimiter(40, 10 * 60 * 1000, true);
 
-// ---------- FastAPI proxy (bina kisi extra package ke) ----------
+// ---------- FastAPI proxy ----------
 function createProxy(target: string): RequestHandler {
-  const url = new URL(target); // galat URL ho to server start hote hi error dega
+  const url = new URL(target);
   const client = url.protocol === 'https:' ? https : http;
   const port = url.port ? Number(url.port) : url.protocol === 'https:' ? 443 : 80;
 
@@ -117,7 +113,6 @@ function createProxy(target: string): RequestHandler {
         hostname: url.hostname,
         port,
         method: req.method,
-        // app.use('/auth', ...) req.url se '/auth' hata deta hai, isliye originalUrl chahiye
         path: req.originalUrl,
         headers,
         timeout: 30_000,
@@ -143,7 +138,6 @@ function createProxy(target: string): RequestHandler {
 }
 
 // ---------- History saaf karna ----------
-// Gemini ki history 'user' turn se shuru honi chahiye, warna request fail hoti hai.
 function sanitizeHistory(raw: unknown): ChatTurn[] {
   if (!Array.isArray(raw)) return [];
 
@@ -166,9 +160,8 @@ function sanitizeHistory(raw: unknown): ChatTurn[] {
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
-  app.set('trust proxy', 1); // Render/Railway/Nginx ke peeche sahi client IP ke liye
+  app.set('trust proxy', 1);
 
-  // Security headers
   app.use((_req: Request, res: Response, next: NextFunction) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
@@ -176,7 +169,6 @@ async function startServer() {
     next();
   });
 
-  // CORS (sirf tab jab ALLOWED_ORIGINS set ho)
   if (ALLOWED_ORIGINS.length > 0) {
     app.use((req: Request, res: Response, next: NextFunction) => {
       const origin = req.headers.origin;
@@ -194,14 +186,13 @@ async function startServer() {
     });
   }
 
-  // Proxy express.json se PEHLE lagana zaroori hai, warna request body kha jaata hai.
+  // Proxy express.json se PEHLE
   if (BACKEND_URL) {
     const proxy = createProxy(BACKEND_URL);
     app.use('/auth', authLimiter, proxy);
     app.use('/qr', authLimiter, proxy);
-    console.log(`Proxying /auth and /qr to ${BACKEND_URL}`);
-  } else if (isProd) {
-    console.warn('BACKEND_URL is not set: /auth and /qr will NOT be forwarded to FastAPI.');
+    app.use('/scans', authLimiter, proxy);
+    console.log(`Proxying /auth, /qr, and /scans to ${BACKEND_URL}`);
   }
 
   app.use(express.json({ limit: '1mb' }));
@@ -258,7 +249,6 @@ async function startServer() {
     }
   });
 
-  // Unknown /api routes ko HTML ki jagah JSON 404 do
   app.use('/api', (_req: Request, res: Response) => {
     res.status(404).json({ error: 'Not found.' });
   });
@@ -276,7 +266,6 @@ async function startServer() {
       }),
     );
 
-    // SPA fallback (/qr-verify jaise routes ke liye). Express 4 aur 5 dono mein chalta hai.
     app.use((req: Request, res: Response, next: NextFunction) => {
       if (req.method !== 'GET' && req.method !== 'HEAD') return next();
       res.setHeader('Cache-Control', 'no-cache');
@@ -285,14 +274,12 @@ async function startServer() {
   } else {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
-      // allowedHosts: true => ngrok jaise public URL se dev server khul sake (sirf dev mein)
       server: { middlewareMode: true, allowedHosts: true },
       appType: 'spa',
     });
     app.use(vite.middlewares);
   }
 
-  // Global error handler (bad JSON, bada payload, etc.)
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
     const e = err as { status?: number; type?: string };
     if (e?.type === 'entity.parse.failed') {
@@ -311,7 +298,6 @@ async function startServer() {
     console.log(`RUDRAVEKSH server listening on http://0.0.0.0:${PORT}`);
   });
 
-  // Cloud load balancer (Render/Railway/AWS) ke idle timeout se zyada rakho, warna kabhi-kabhi 502 aata hai
   server.keepAliveTimeout = 65_000;
   server.headersTimeout = 66_000;
 
@@ -319,7 +305,6 @@ async function startServer() {
     server.close(() => {
       process.exit(0);
     });
-    // Agar connections band na hon to 10 second baad zabardasti band karo
     setTimeout(() => process.exit(1), 10_000).unref();
   };
   process.on('SIGTERM', shutdown);
