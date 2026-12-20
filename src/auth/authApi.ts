@@ -1,6 +1,6 @@
 /* Talks to the FastAPI backend. Put this file in src/auth/ */
 
-export const API_URL = (import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:8000').replace(/\/+$/, '');
+export const API_URL = (import.meta.env.BACKEND_URL ?? 'http://127.0.0.1:8000').replace(/\/+$/, '');
 const TOKEN_KEY = 'rudraveksh_token';
 
 export interface AuthUser {
