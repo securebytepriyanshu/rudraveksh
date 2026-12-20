@@ -39,7 +39,7 @@ export default defineConfig(() => {
           changeOrigin: true,
         },
         '/auth': {
-          target: 'https://rudraveksh-backend.onrender.com/auth',
+          target: 'https://rudraveksh-backend.onrender.com/',
           changeOrigin: true,
         },
       },
