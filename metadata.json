@@ -1,0 +1,6 @@
+{
+  "name": "RUDRAVEKSH — Android Malware Intelligence",
+  "description": "Next-generation Android APK malware analysis platform uniting deep static and dynamic threat intelligence with divine vigilance.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
