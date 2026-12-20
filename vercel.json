@@ -1,20 +1,8 @@
 {
   "rewrites": [
-    {
-      "source": "/auth/:path*",
-      "destination": "https://rudraveksh-backend.onrender.com/auth/:path*"
-    },
-    {
-      "source": "/qr/:path*",
-      "destination": "https://rudraveksh-backend.onrender.com/qr/:path*"
-    },
-    {
-      "source": "/scans/:path*",
-      "destination": "https://rudraveksh-backend.onrender.com/scans/:path*"
-    },
-    {
-      "source": "/(.*)",
-      "destination": "/index.html"
-    }
+    { "source": "/auth/:path*", "destination": "https://rudraveksh-backend.onrender.com/auth/:path*" },
+    { "source": "/qr/:path*", "destination": "https://rudraveksh-backend.onrender.com/qr/:path*" },
+    { "source": "/scans/:path*", "destination": "https://rudraveksh-backend.onrender.com/scans/:path*" },
+    { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
