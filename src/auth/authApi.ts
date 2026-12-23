@@ -1,6 +1,6 @@
 /* Talks to the FastAPI backend. Put this file in src/auth/ */
 
-export const API_URL = (import.meta.env.VITE_API_URLe ?? 'https://rudraveksh-backend.onrender.com').replace(/\/+$/, '');
+export const API_URL = (import.meta.env.VITE_API_URL ?? 'https://rudraveksh-backend.onrender.com').replace(/\/+$/, '');
 const TOKEN_KEY = 'rudraveksh_token';
 
 export interface AuthUser {
@@ -15,9 +15,9 @@ export interface AuthResponse {
 }
 
 export interface TotpSetupResponse {
+  email: string;
   secret: string;
-  otpauth_url: string;
-  qr_code?: string;
+  otpauth_uri: string;
 }
 
 export interface LoginStepResponse {
@@ -26,6 +26,20 @@ export interface LoginStepResponse {
   requires_totp?: boolean;
   temp_token?: string;
   message?: string;
+}
+
+export interface QrSession {
+  session_id: string;
+  qr_token: string;
+  expires_in: number;
+}
+
+/* /qr/login: verified user ko seedha token, warna QR session */
+export type QrLoginResponse = AuthResponse | QrSession;
+
+export interface QrStatus {
+  status: 'pending' | 'verified' | 'rejected' | 'used' | 'expired';
+  otp?: string;
 }
 
 interface ValidationErrorItem {
@@ -109,12 +123,9 @@ export async function request<T>(
 }
 
 export const authApi = {
-  // Existing Email / OTP Auth
+  // Email / OTP Auth
   register: (username: string, email: string, password: string) =>
-    request<{ email: string; temp_token?: string; secret?: string; otpauth_url?: string }>(
-      '/auth/register',
-      { username, email, password },
-    ),
+    request<{ message: string; email: string }>('/auth/register', { username, email, password }),
 
   verifyOtp: (email: string, otp: string) =>
     request<AuthResponse>('/auth/verify-otp', { email, otp }),
@@ -128,19 +139,35 @@ export const authApi = {
   me: (token: string) =>
     request<AuthUser>('/auth/me', undefined, token, 'GET'),
 
-  // TOTP (2FA) Endpoints
-  setupTotp: (token?: string) =>
-    request<TotpSetupResponse>('/auth/totp/setup', undefined, token, 'POST'),
+  // Authenticator app (TOTP)
+  totpSignup: (username: string, email: string, password: string) =>
+    request<TotpSetupResponse>('/auth/totp/signup', { username, email, password }),
 
-  verifyTotpSetup: (code: string, token?: string) =>
-    request<AuthResponse>('/auth/totp/verify-setup', { code }, token, 'POST'),
+  totpConfirm: (email: string, code: string) =>
+    request<AuthResponse & { recovery_codes: string[] }>('/auth/totp/confirm', { email, code }),
 
-  verifyTotpLogin: (code: string, temp_token?: string) =>
-    request<AuthResponse>('/auth/totp/verify', { code, temp_token }, temp_token, 'POST'),
+  totpLogin: (identifier: string, password: string, code: string) =>
+    request<AuthResponse>('/auth/totp/login', { identifier, password, code }),
 
-  // Google Sign-In Endpoint
+  // QR + Google verification
+  qrRegister: (username: string, email: string, password: string) =>
+    request<QrSession>('/qr/register', { username, email, password }),
+
+  qrLogin: (identifier: string, password: string) =>
+    request<QrLoginResponse>('/qr/login', { identifier, password }),
+
+  qrScan: (token: string, id_token: string) =>
+    request<{ ok: boolean }>('/qr/scan', { token, id_token }),
+
+  qrStatus: (sessionId: string) =>
+    request<QrStatus>(`/qr/status/${encodeURIComponent(sessionId)}`),
+
+  qrConfirm: (session_id: string, otp: string) =>
+    request<AuthResponse>('/qr/confirm', { session_id, otp }),
+
+  // Google Sign-In
   googleLogin: (credential: string) =>
-    request<AuthResponse>('/auth/google', { credential }, undefined, 'POST'),
+    request<AuthResponse>('/auth/google', { credential }),
 };
 
 /* Session: "Remember me" keeps the token after the browser closes, otherwise only this tab */

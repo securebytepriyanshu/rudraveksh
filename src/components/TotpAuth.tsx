@@ -50,6 +50,7 @@ export default function TotpAuth({ onSuccess = goToDashboard }: { onSuccess?: ()
     setStep(next);
     setError('');
     setCode('');
+    setPassword('');
   };
 
   const login = () =>
@@ -76,7 +77,7 @@ export default function TotpAuth({ onSuccess = goToDashboard }: { onSuccess?: ()
   const google = (credential: string) =>
     run(async () => {
       const result = await totpApi.google(credential);
-      saveSession(result.access_token, true);
+      saveSession(result.access_token, remember);
       onSuccess();
     });
 
